@@ -40,6 +40,23 @@ so normally just the current year's zip and the summary CSV are updated.
    uv run oura-dl schedule install
    ```
 
+## Running on a Linux server
+
+No Google Drive for desktop there, so files are exported locally and uploaded with rclone.
+
+```bash
+git clone https://github.com/<you>/oura-downloader && cd oura-downloader && uv sync
+rclone config                                   # create a Google Drive remote, e.g. "gdrive"
+uv run oura-dl config --set rclone_remote=gdrive:Oura ntfy_topic=<random-topic>
+uv run oura-dl schedule install                 # systemd user timer
+sudo loginctl enable-linger $USER               # run the timer without an open login session
+```
+
+To move an existing setup, copy `~/.config/oura-downloader/` (credentials + tokens) and
+`~/.local/share/oura-downloader/` (cache) to the server, then **uninstall the schedule on the old
+machine**: Oura refresh tokens are single-use, so only one machine may sync with them.
+Failure alerts go to the ntfy topic (subscribe in the ntfy phone app; test with `oura-dl test-notify`).
+
 ## Everyday commands
 
 ```bash

@@ -26,8 +26,10 @@ def default_output_dir() -> str:
     """The 'Oura' folder inside the locally synced Google Drive (Drive for desktop)."""
     cloud = Path("~/Library/CloudStorage").expanduser()
     drives = sorted(cloud.glob("GoogleDrive-*/My Drive")) if cloud.exists() else []
-    base = drives[0] if drives else Path("~/OuraExport").expanduser()
-    return str(base / "Oura")
+    if drives:
+        return str(drives[0] / "Oura")
+    # No local Drive sync (e.g. Linux server): export locally, upload with rclone.
+    return str(DATA_DIR / "export")
 
 
 @dataclass
@@ -45,6 +47,13 @@ class Config:
     # not fetched again. Newer months are re-fetched on every sync, so late-syncing
     # data and Oura's score revisions are picked up.
     settle_days: int = 14
+    # Optional rclone destination, e.g. "gdrive:Oura". After each export, output_dir is
+    # copied there (only changed files are transferred; nothing is deleted remotely).
+    rclone_remote: str = ""
+    # Optional ntfy.sh topic for failure alerts (push to phone). Falls back to a macOS
+    # notification on a Mac, or to logging only.
+    ntfy_topic: str = ""
+    ntfy_server: str = "https://ntfy.sh"
 
     @classmethod
     def load(cls) -> "Config":
