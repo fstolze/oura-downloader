@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+uv.lock.bak
+# never commit credentials or downloaded health data
+*.tokens.json
+config.json
+data/
