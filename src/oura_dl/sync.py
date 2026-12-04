@@ -104,7 +104,7 @@ def save_month(dtype: str, key: str, records: list[dict]) -> None:
 
 def months_on_disk(dtype: str) -> list[str]:
     d = RAW_DIR / dtype
-    return sorted(p.stem for p in d.glob("*.jsonl")) if d.exists() else []
+    return sorted(p.stem for p in d.glob("*.jsonl") if not p.name.startswith(".")) if d.exists() else []
 
 
 # --------------------------------------------------------------------------- syncer
