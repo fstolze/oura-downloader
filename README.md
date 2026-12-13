@@ -1,7 +1,7 @@
 # oura-downloader
 
 Downloads all of your historical and current Oura ring data (API v2) and keeps
-LLM-friendly archives of it current in a Google Drive folder.
+LLM-friendly archives of it current in a Google Drive folder. Runs on macOS and Linux.
 
 ## What ends up in Google Drive (`My Drive/Oura/`)
 
@@ -12,50 +12,79 @@ LLM-friendly archives of it current in a Google Drive folder.
 | `oura_profile.json` | Age/height/weight and ring configuration history |
 | `README.md` | Data dictionary for whoever (or whatever LLM) reads the files |
 
-Files are written through the locally synced Drive folder (Google Drive for desktop),
-so no Google API setup is needed. Files are only rewritten when their content changes,
-so normally just the current year's zip and the summary CSV are updated.
+Files are only rewritten when their content changes, so normally just the current year's zip
+and the summary CSV are updated. How they reach Drive depends on the platform:
+
+| | macOS | Linux |
+|---|---|---|
+| Export folder | `My Drive/Oura` inside Google Drive for desktop (auto-detected) | `~/.local/share/oura-downloader/export` |
+| Upload to Drive | Drive for desktop syncs it; no Google API setup | `rclone copy` to `rclone_remote` after each export |
+| Schedule | launchd agent | systemd user timer |
+| Failure alerts | macOS notification, or ntfy if `ntfy_topic` is set | ntfy if `ntfy_topic` is set, otherwise log only |
 
 ## Setup
 
-1. **Register an Oura API application** (personal access tokens were retired in Dec 2025):
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.11+.
+
+1. **Install**:
+
+   ```bash
+   git clone https://github.com/fstolze/oura-downloader && cd oura-downloader && uv sync
+   ```
+2. **Register an Oura API application** (personal access tokens were retired in Dec 2025):
    at <https://developer.ouraring.com> (My Applications → create). Use
    - Redirect URI: `http://localhost:8765/callback`
    - any name/description/website, e.g. "Personal downloader".
 
    Apps are limited to 10 users without Oura approval, which is fine for personal use.
-2. **Authorize** (prompts for client ID and secret, then opens the browser):
+3. **Authorize** (prompts for client ID and secret, then opens the browser):
 
    ```bash
    uv run oura-dl auth
    ```
-3. **Backfill everything** (resumable; re-run if interrupted):
+
+   On a headless Linux server, forward the callback port from your own machine and open the
+   printed URL in your local browser:
+
+   ```bash
+   ssh -L 8765:localhost:8765 <server>     # then, on the server:
+   uv run oura-dl auth --no-browser
+   ```
+4. **Linux only: set up the upload and alerts.**
+
+   ```bash
+   rclone config                           # create a Google Drive remote, e.g. "gdrive"
+   uv run oura-dl config --set rclone_remote=gdrive:Oura ntfy_topic=<random-topic>
+   uv run oura-dl test-notify              # subscribe to the topic in the ntfy app first
+   ```
+
+   Anyone who knows an ntfy.sh topic name can read its messages, so pick a random one.
+   ntfy is optional on macOS too; without it you get a local notification.
+5. **Backfill everything** (resumable; re-run if interrupted):
 
    ```bash
    uv run oura-dl sync
    ```
-4. **Schedule** daily syncs (launchd, 09:30 and 21:30 by default; missed runs happen on wake):
+6. **Schedule** daily syncs at 09:30 and 21:30 (change with `--times HH:MM,HH:MM`).
+   Runs missed while the machine was asleep or off happen afterwards.
 
    ```bash
    uv run oura-dl schedule install
    ```
 
-## Running on a Linux server
+   This installs a launchd agent on macOS and a systemd user timer on Linux. On Linux, also
+   let the timer run without an open login session:
 
-No Google Drive for desktop there, so files are exported locally and uploaded with rclone.
+   ```bash
+   sudo loginctl enable-linger $USER
+   ```
 
-```bash
-git clone https://github.com/<you>/oura-downloader && cd oura-downloader && uv sync
-rclone config                                   # create a Google Drive remote, e.g. "gdrive"
-uv run oura-dl config --set rclone_remote=gdrive:Oura ntfy_topic=<random-topic>
-uv run oura-dl schedule install                 # systemd user timer
-sudo loginctl enable-linger $USER               # run the timer without an open login session
-```
+## Moving to another machine
 
-To move an existing setup, copy `~/.config/oura-downloader/` (credentials + tokens) and
-`~/.local/share/oura-downloader/` (cache) to the server, then **uninstall the schedule on the old
-machine**: Oura refresh tokens are single-use, so only one machine may sync with them.
-Failure alerts go to the ntfy topic (subscribe in the ntfy phone app; test with `oura-dl test-notify`).
+Copy `~/.config/oura-downloader/` (credentials + tokens) and `~/.local/share/oura-downloader/`
+(cache) to the new machine, then **uninstall the schedule on the old one**
+(`uv run oura-dl schedule uninstall`): Oura refresh tokens are single-use, so only one machine
+may sync with them.
 
 ## Everyday commands
 
@@ -78,4 +107,5 @@ uv run oura-dl schedule status|run|uninstall
   single-use; the new one is saved immediately after each refresh. If authorization is ever
   lost, the scheduled job sends an alert (ntfy push if `ntfy_topic` is set, otherwise a macOS
   notification) — run `oura-dl auth` again.
-- Logs: `~/.local/share/oura-downloader/logs/oura-dl.log`.
+- Logs: `~/.local/share/oura-downloader/logs/oura-dl.log` (on Linux also
+  `journalctl --user -u oura-downloader`).
