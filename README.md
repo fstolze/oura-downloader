@@ -76,5 +76,6 @@ uv run oura-dl schedule status|run|uninstall
 - Earliest data is discovered automatically (or set `start_date`).
 - Credentials/tokens live in `~/.config/oura-downloader/` (mode 600). Oura refresh tokens are
   single-use; the new one is saved immediately after each refresh. If authorization is ever
-  lost, the scheduled job posts a macOS notification — run `oura-dl auth` again.
+  lost, the scheduled job sends an alert (ntfy push if `ntfy_topic` is set, otherwise a macOS
+  notification) — run `oura-dl auth` again.
 - Logs: `~/.local/share/oura-downloader/logs/oura-dl.log`.

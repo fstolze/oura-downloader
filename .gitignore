@@ -6,3 +6,4 @@ uv.lock.bak
 *.tokens.json
 config.json
 data/
+.serena/
