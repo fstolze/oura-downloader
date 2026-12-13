@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .api import AuthError, OuraClient, login
 from .config import CONFIG_PATH, DATA_DIR, LOCK_PATH, LOG_DIR, RAW_DIR, STATE_PATH, TOKENS_PATH, Config, read_json
-from .export import export
+from .export import ARCHIVE_RE, export, period_of
 from .sync import DATE_TYPES, TIMESERIES_TYPES, Syncer, months_on_disk
 
 log = logging.getLogger("oura_dl")
@@ -73,6 +73,22 @@ def upload(cfg: Config) -> None:
             log.info("rclone: %s", line.strip())
     if r.returncode != 0:
         raise RuntimeError(f"rclone upload failed (exit {r.returncode}): {r.stderr.strip()[-300:]}")
+
+    # `rclone copy` never deletes: remove remote archives the export dropped (period change).
+    # Only our own archive names are touched; Google Drive moves them to its trash.
+    local = {f.name for f in Path(cfg.output_dir).expanduser().glob("oura_*.zip")}
+    ls = subprocess.run([rclone, "lsf", cfg.rclone_remote, "--files-only", "--include", "oura_*.zip"], capture_output=True, text=True, timeout=300)
+    if ls.returncode != 0:
+        log.warning("rclone lsf failed, stale archives not cleaned up: %s", ls.stderr.strip()[-300:])
+        return
+    sep = "" if cfg.rclone_remote.endswith((":", "/")) else "/"
+    for name in ls.stdout.split():
+        if ARCHIVE_RE.fullmatch(name) and name not in local:
+            d = subprocess.run([rclone, "deletefile", f"{cfg.rclone_remote}{sep}{name}"], capture_output=True, text=True, timeout=300)
+            if d.returncode == 0:
+                log.info("rclone: removed stale %s", name)
+            else:
+                log.warning("rclone: could not remove %s: %s", name, d.stderr.strip()[-300:])
 
 
 # --------------------------------------------------------------------------- commands
@@ -305,7 +321,14 @@ def cmd_config(args) -> int:
                 print(f"Unknown or protected key: {k}")
                 return 1
             cur = getattr(cfg, k)
-            setattr(cfg, k, int(v) if isinstance(cur, int) else v)
+            try:
+                setattr(cfg, k, int(v) if isinstance(cur, int) else v)
+                period_of("2000-01", cfg.period)
+                if cfg.start_date:
+                    date.fromisoformat(cfg.start_date)
+            except ValueError as e:
+                print(f"Invalid value for {k}: {e}")
+                return 1
         cfg.save()
     shown = {k: ("***" if k == "client_secret" and v else v) for k, v in cfg.__dict__.items()}
     print(json.dumps(shown, indent=2))
@@ -332,7 +355,7 @@ def main(argv=None) -> int:
     s.add_argument("--types", nargs="+", choices=DATE_TYPES + TIMESERIES_TYPES, help="limit to these data types")
     s.add_argument("--no-export", action="store_true")
     s.add_argument("--output-dir")
-    s.add_argument("--notify", action="store_true", help="macOS notification on failure")
+    s.add_argument("--notify", action="store_true", help="send a failure alert (ntfy if ntfy_topic is set, else a macOS notification)")
     s.set_defaults(fn=cmd_sync)
 
     e = sub.add_parser("export", help="rebuild output files from the local cache")

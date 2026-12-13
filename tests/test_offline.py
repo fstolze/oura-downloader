@@ -92,5 +92,33 @@ Syncer(cfg, client2).run()
 print("requests first/second run:", first_requests, client2.requests)
 assert client2.requests < first_requests / 5
 assert export(cfg) == [], "nothing should change"
+
+# Switching the period replaces the yearly archives; unrelated files are left alone.
+out = tmp / "drive/Oura"
+(out / "notes.txt").write_text("mine")
+(out / "oura_backup.zip").write_bytes(b"mine")
+cfg.period = "quarter"
+written = export(cfg)
+zips = sorted(f.name for f in out.glob("*.zip"))
+assert "oura_2022-Q1.zip" in written, written
+assert not any(n == "oura_2022.zip" for n in zips), zips
+assert (out / "notes.txt").exists() and (out / "oura_backup.zip").exists()
+
+# Retry-After: seconds, HTTP date, junk.
+from email.utils import format_datetime  # noqa: E402
+
+from oura_dl.api import _retry_after  # noqa: E402
+
+assert _retry_after("30") == 30 and _retry_after(None) == 60 and _retry_after("soon") == 60
+assert 100 <= _retry_after(format_datetime(datetime.now(timezone.utc) + timedelta(seconds=120), usegmt=True)) <= 120
+
+# config --set rejects bad values without saving them.
+from oura_dl.cli import main  # noqa: E402
+
+assert main(["config", "--set", "period=weekly"]) == 1
+assert main(["config", "--set", "start_date=2022-13-01"]) == 1
+assert main(["config", "--set", "settle_days=abc"]) == 1
+assert main(["config", "--set", "period=month"]) == 0
+assert Config.load().period == "month"
 print("OK", tmp)
 sys.exit(0)

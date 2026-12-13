@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import email.utils
 import hashlib
 import http.server
 import json
@@ -52,6 +53,20 @@ def _http(method: str, url: str, *, headers: dict | None = None, data: dict | No
             return resp.status, dict(resp.headers), resp.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), e.read().decode(errors="replace")
+
+
+def _retry_after(value: str | None, default: int = 60) -> int:
+    """Seconds to wait from a Retry-After header: delay-seconds or an HTTP date."""
+    if not value:
+        return default
+    try:
+        return max(0, int(value))
+    except ValueError:
+        pass
+    try:
+        return max(0, int(email.utils.parsedate_to_datetime(value).timestamp() - time.time()))
+    except (TypeError, ValueError):
+        return default
 
 
 # --------------------------------------------------------------------------- auth
@@ -187,7 +202,7 @@ class OuraClient:
                 raise AuthError("Access denied after token refresh. Run: oura-dl auth")
             if status == 429:
                 hdr = {k.lower(): v for k, v in headers.items()}
-                wait = int(hdr.get("retry-after") or 60)
+                wait = _retry_after(hdr.get("retry-after"))
                 log.warning("Rate limited (tier=%s); sleeping %ss", hdr.get("x-ratelimit-tier"), wait)
                 time.sleep(min(wait, 900) + 1)
                 continue

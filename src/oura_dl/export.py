@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -24,6 +25,8 @@ from .sync import DATE_TYPES, TIMESERIES_TYPES, load_month, months_on_disk, pars
 log = logging.getLogger(__name__)
 
 ZIP_DATE = (2000, 1, 1, 0, 0, 0)  # fixed timestamp -> deterministic archives
+# Archive names this tool writes: oura_2024.zip, oura_2024-Q1.zip, oura_2024-01.zip.
+ARCHIVE_RE = re.compile(r"oura_\d{4}(-Q[1-4]|-\d{2})?\.zip")
 
 
 def period_of(month: str, period: str) -> str:
@@ -303,6 +306,15 @@ def export(cfg: Config) -> list[str]:
         write_atomic(target, _zip_bytes(files))
         manifest[name] = content_hash
         written.append(name)
+
+    # Drop archives left from another period setting (e.g. oura_2024.zip after switching
+    # to quarters), so no day appears in two archives. Only our own file names are touched.
+    current = {f"oura_{p}.zip" for p in periods}
+    for f in sorted(out.glob("oura_*.zip")):
+        if ARCHIVE_RE.fullmatch(f.name) and f.name not in current:
+            f.unlink()
+            manifest.pop(f.name, None)
+            log.info("Removed stale archive %s", f.name)
 
     if _write_if_changed(out / "oura_daily_summary.csv", _csv_bytes(SUMMARY_COLUMNS, summary), manifest, "oura_daily_summary.csv"):
         written.append("oura_daily_summary.csv")

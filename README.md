@@ -95,7 +95,11 @@ uv run oura-dl sync --refresh-since 2024-01-01   # re-download a range (e.g. aft
 uv run oura-dl config --set period=quarter    # year | quarter | month archives
 uv run oura-dl config --set output_dir="/path/to/folder"
 uv run oura-dl schedule status|run|uninstall
+uv run python tests/test_offline.py           # offline end-to-end test (fake API, no account needed)
 ```
+
+Changing `period` replaces the old archives: the export removes `oura_*.zip` files from the
+previous setting, and with `rclone_remote` set they are also removed from Drive (into its trash).
 
 ## How it works
 
